@@ -11,8 +11,8 @@ import CloseIcon from '@mui/icons-material/Close';
 import VolumeUpIcon from '@mui/icons-material/VolumeUp';
 import StopIcon from '@mui/icons-material/Stop';
 
-// 🔴 PASTE YOUR REAL API KEY HERE
-const API_KEY = "AIzaSyCRu8MmTqtX0OQi3eJaDXg6x0Pb_x-enBA"; 
+// 🔴 STEP 1: PASTE YOUR REAL API KEY HERE
+const API_KEY = "YOUR_REAL_API_KEY_HERE"; 
 
 const Transition = React.forwardRef(function Transition(props, ref) {
   return <Slide direction="up" ref={ref} {...props} />;
@@ -31,6 +31,7 @@ const Chatbot = ({ isOpen, onClose }) => {
   const chatEndRef = useRef(null);
   const recognitionRef = useRef(null);
 
+  // Fix: Removed 'setUser' to solve "assigned but never used" warning
   const [user] = useState({
     username: 'Farmer',
     context: 'friendly and conversational',
@@ -52,7 +53,7 @@ const Chatbot = ({ isOpen, onClose }) => {
     }
   };
 
-  // --- 2. SEND MESSAGE ---
+  // --- 2. SEND MESSAGE (WITH FALLBACK) ---
   const handleSendMessage = useCallback(async (text = input) => {
     if (!text.trim()) return;
 
@@ -70,7 +71,7 @@ const Chatbot = ({ isOpen, onClose }) => {
         throw new Error("Invalid API Key. Please edit Chatbot.jsx line 15.");
       }
 
-      // Try gemini-pro (Stable)
+      // Try gemini-pro (Stable) first
       let currentModel = "gemini-pro";
       let apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${currentModel}:generateContent?key=${API_KEY}`;
       
@@ -84,7 +85,7 @@ const Chatbot = ({ isOpen, onClose }) => {
         body: JSON.stringify(payload)
       });
 
-      // Fallback if 404
+      // Fallback: If 404, try gemini-1.5-flash
       if (response.status === 404) {
         console.warn("gemini-pro not found, switching to gemini-1.5-flash...");
         currentModel = "gemini-1.5-flash";
@@ -112,6 +113,7 @@ const Chatbot = ({ isOpen, onClose }) => {
       }
     } catch (err) {
       console.error('Gemini Error:', err);
+      setError(err.message); // Set error state to display in Alert
       setMessages(prev => [...prev, { role: 'bot', content: `⚠️ Error: ${err.message}` }]);
     } finally {
       setLoading(false);
@@ -124,12 +126,16 @@ const Chatbot = ({ isOpen, onClose }) => {
       const recognition = new SpeechRecognition();
       recognition.continuous = false;
       recognition.lang = 'en-US';
+      
       recognition.onstart = () => setIsListening(true);
+      
+      // Fix: 'handleSendMessage' is now a stable dependency due to useCallback
       recognition.onresult = (e) => {
         const transcript = e.results[0][0].transcript;
         setInput(transcript);
         handleSendMessage(transcript);
       };
+      
       recognition.onend = () => setIsListening(false);
       recognitionRef.current = recognition;
     }
@@ -164,7 +170,7 @@ const Chatbot = ({ isOpen, onClose }) => {
       sx={{ '& .MuiDialog-paper': { height: '80vh', display: 'flex', flexDirection: 'column' } }}
     >
       <DialogTitle sx={{ m: 0, p: 2, display: 'flex', justifyContent: 'space-between', alignItems: 'center', bgcolor: '#2e7d32', color: 'white' }}>
-        {/* ✅ FIXED: Added component="div" to prevent <h6> inside <h2> error */}
+        {/* Fix: Use component="div" to prevent HTML nesting error */}
         <Typography variant="h6" component="div" sx={{ fontWeight: 'bold' }}>
           Ask AgriMind
         </Typography>
@@ -194,6 +200,11 @@ const Chatbot = ({ isOpen, onClose }) => {
           ))}
           <div ref={chatEndRef} />
         </List>
+        
+        {/* Fix: Properly use loading and error states to remove "unused" warnings */}
+        {loading && <Box sx={{ display: 'flex', justifyContent: 'center', my: 2 }}><CircularProgress size={24} /></Box>}
+        {error && <Alert severity="error" sx={{ my: 2 }}>{error}</Alert>}
+        
       </DialogContent>
 
       <Box sx={{ p: 2, display: 'flex', alignItems: 'center', borderTop: '1px solid #e0e0e0', bgcolor: 'white' }}>
