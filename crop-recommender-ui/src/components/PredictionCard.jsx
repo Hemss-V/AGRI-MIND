@@ -1,127 +1,171 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
-  Card, CardContent, Typography, Grid, Box, Chip, Accordion,
-  AccordionSummary, AccordionDetails, Divider
+  Card, CardContent, Typography, Box, Chip, Divider, 
+  Collapse, Button, Grid, Avatar, LinearProgress, Tooltip
 } from '@mui/material';
+import { styled } from '@mui/system';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import InfoIcon from '@mui/icons-material/Info';
-import ScienceIcon from '@mui/icons-material/Science';
-import WaterDropIcon from '@mui/icons-material/WaterDrop';
-import CalendarMonthIcon from '@mui/icons-material/CalendarMonth';
-import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+import OpacityIcon from '@mui/icons-material/Opacity';
+import LocalFloristIcon from '@mui/icons-material/LocalFlorist';
+import BarChartIcon from '@mui/icons-material/BarChart';
 
-import ShapChart from './ShapChart';
+// 🎨 Styled Components
+const StyledCard = styled(Card)(({ theme }) => ({
+  borderRadius: '16px',
+  transition: 'transform 0.3s ease-in-out, box-shadow 0.3s ease-in-out',
+  background: '#ffffff',
+  position: 'relative',
+  overflow: 'visible',
+  border: '1px solid rgba(0,0,0,0.05)',
+  '&:hover': {
+    transform: 'translateY(-8px)', 
+    boxShadow: '0 12px 30px rgba(46, 125, 50, 0.25)', 
+  },
+}));
 
-const rankColors = {
-  1: 'success',
-  2: 'info',
-  3: 'warning',
-};
+const RankBadge = styled(Box)({
+  position: 'absolute',
+  top: -15,
+  right: 20,
+  background: 'linear-gradient(45deg, #2e7d32, #66bb6a)',
+  color: 'white',
+  padding: '5px 15px',
+  borderRadius: '20px',
+  fontWeight: 'bold',
+  boxShadow: '0 4px 10px rgba(0,0,0,0.2)',
+  zIndex: 2,
+});
 
-// A helper component for displaying key-value pairs consistently
-const InfoItem = ({ label, value, icon }) => (
-  <Grid item xs={12} sm={6}>
-    <Box sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
-      {icon && React.cloneElement(icon, { sx: { mr: 1, color: 'text.secondary' } })}
-      <Typography variant="body2" color="text.secondary" component="span">{label}:</Typography>
-      <Typography variant="body2" sx={{ ml: 0.5, fontWeight: 'bold' }} component="span">{value}</Typography>
-    </Box>
-  </Grid>
-);
-
-const PredictionCard = ({ prediction, rank }) => {
-  const {
-    cropDetails, interpretation, shapChartData, nutrientFertilizer,
-    waterIrrigation, cyclePostHarvest, actionableRecommendations
-  } = prediction;
-
-  const DetailSection = ({ title, icon, data, children }) => (
-    <Accordion sx={{ boxShadow: 'none', '&:before': { display: 'none' } }}>
-      <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-        <Box sx={{ display: 'flex', alignItems: 'center' }}>
-          {icon}
-          <Typography sx={{ ml: 1.5, fontWeight: '500' }}>{title}</Typography>
-        </Box>
-      </AccordionSummary>
-      <AccordionDetails>
-        <Grid container spacing={1}>
-          {children || Object.entries(data).map(([key, value]) => (
-            <InfoItem key={key} label={key} value={value} />
-          ))}
-        </Grid>
-      </AccordionDetails>
-    </Accordion>
-  );
+function PredictionCard({ prediction, rank }) {
+  const [expanded, setExpanded] = useState(false);
+  const { cropDetails, waterIrrigation, actionableRecommendations, shapChartData } = prediction;
 
   return (
-    <Card elevation={3} sx={{ borderRadius: '16px', overflow: 'hidden' }}>
-      <CardContent sx={{ p: 3 }}>
-        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
-          <Box>
-            <Chip label={`#${rank} Recommendation`} color={rankColors[rank]} sx={{ fontWeight: 'bold' }} />
-            <Typography variant="h4" component="div" color="primary" sx={{ mt: 1 }}>
+    <StyledCard elevation={3}>
+      <RankBadge>Rank #{rank}</RankBadge>
+
+      <CardContent>
+        {/* --- HEADER --- */}
+        <Box sx={{ textAlign: 'center', mb: 2, mt: 1 }}>
+            <Avatar 
+              sx={{ width: 60, height: 60, margin: '0 auto', bgcolor: '#e8f5e9', color: '#2e7d32' }}
+            >
+              <LocalFloristIcon fontSize="large" />
+            </Avatar>
+            <Typography variant="h5" fontWeight="800" sx={{ mt: 1, color: '#333' }}>
               {cropDetails.CropName}
             </Typography>
-          </Box>
-          <Box>
-            <Typography variant="h5" color="text.secondary">
-              {cropDetails.Confidence}
-            </Typography>
-            <Typography variant="caption" display="block" align="right">
-              Confidence Score
-            </Typography>
-          </Box>
+            <Chip 
+              label={`Match Confidence: ${cropDetails.Confidence}`} 
+              size="small" 
+              color="success" 
+              variant="outlined" 
+              sx={{ mt: 0.5, fontWeight: 'bold' }}
+            />
         </Box>
 
         <Divider sx={{ my: 2 }} />
 
-        {/* --- SHAP Interpretation Section --- */}
-        <Typography variant="h6" gutterBottom>Why this crop?</Typography>
-        <Grid container spacing={3} alignItems="center">
-          <Grid item xs={12} md={6}>
-            <ShapChart data={shapChartData} />
-          </Grid>
-          <Grid item xs={12} md={6}>
-            <Box sx={{ display: 'flex', alignItems: 'flex-start', p: 2, bgcolor: 'background.default', borderRadius: 2 }}>
-              <InfoIcon color="action" sx={{ mr: 1.5, mt: 0.5 }} />
-              <Typography variant="body1" color="text.secondary">
-                {interpretation}
-              </Typography>
-            </Box>
-          </Grid>
+        {/* Quick Stats - FIXED GRID SYNTAX */}
+        <Grid container spacing={2} sx={{ mb: 2 }}>
+            {/* Replaced 'item xs={6}' with 'size={{ xs: 6 }}' */}
+            <Grid size={{ xs: 6 }}> 
+                <Typography variant="caption" display="block" color="textSecondary">Water Need</Typography>
+                <Box display="flex" alignItems="center">
+                    <OpacityIcon fontSize="small" sx={{ color: '#039be5', mr: 0.5 }} />
+                    <Typography variant="body2">{waterIrrigation["Total Water Use"]}</Typography>
+                </Box>
+            </Grid>
+            <Grid size={{ xs: 6 }}>
+                <Typography variant="caption" display="block" color="textSecondary">Fertilizer</Typography>
+                <Typography variant="body2">{actionableRecommendations.Fertilizer}</Typography>
+            </Grid>
         </Grid>
 
-        <Divider sx={{ my: 2 }} />
+        {/* --- EXPAND BUTTON --- */}
+        <Button 
+          fullWidth 
+          variant={expanded ? "text" : "outlined"} 
+          color="success"
+          endIcon={<ExpandMoreIcon sx={{ transform: expanded ? 'rotate(180deg)' : 'rotate(0deg)', transition: '0.3s' }} />}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded ? "Show Less" : "View Analysis & SHAP Chart"}
+        </Button>
 
-        {/* --- Accordion Details Section --- */}
-        <Box>
-          <DetailSection title="Actionable Recommendations" icon={<CheckCircleIcon color="success" />}>
-            {Object.entries(actionableRecommendations).map(([key, value]) => (
-              <InfoItem key={key} label={key} value={value} />
-            ))}
-          </DetailSection>
+        {/* --- EXPANDABLE CONTENT --- */}
+        <Collapse in={expanded} timeout="auto" unmountOnExit>
+          <Box sx={{ mt: 2, p: 2, bgcolor: '#fafafa', borderRadius: 2 }}>
+            
+            {/* 1. SHAP CHART VISUALIZATION */}
+            {shapChartData && shapChartData.length > 0 && (
+              <Box sx={{ mb: 3 }}>
+                <Box display="flex" alignItems="center" gap={1} mb={1}>
+                  <BarChartIcon color="primary" />
+                  <Typography variant="subtitle2" fontWeight="bold" color="primary">
+                    Feature Impact (Why this crop?)
+                  </Typography>
+                </Box>
+                
+                {shapChartData.map((item, index) => {
+                  const isNegative = item.contribution < 0;
+                  const absValue = Math.abs(item.contribution);
+                  const barColor = isNegative ? '#d32f2f' : '#2e7d32'; 
+                  
+                  return (
+                    <Box key={index} sx={{ mb: 1.5 }}>
+                      <Box display="flex" justifyContent="space-between" mb={0.5}>
+                        <Typography variant="caption" fontWeight="bold">
+                          {item.name}
+                        </Typography>
+                        <Typography 
+                          variant="caption" 
+                          sx={{ color: barColor, fontWeight: 'bold' }}
+                        >
+                          {item.contribution > 0 ? '+' : ''}{item.contribution.toFixed(1)}% 
+                          {isNegative ? ' (Negative)' : ''}
+                        </Typography>
+                      </Box>
+                      
+                      <Tooltip title={`${item.contribution.toFixed(2)}% impact on decision`}>
+                        <LinearProgress 
+                          variant="determinate" 
+                          value={absValue} 
+                          sx={{ 
+                            height: 8, 
+                            borderRadius: 5,
+                            backgroundColor: '#e0e0e0',
+                            '& .MuiLinearProgress-bar': {
+                              backgroundColor: barColor 
+                            }
+                          }} 
+                        />
+                      </Tooltip>
+                    </Box>
+                  );
+                })}
+              </Box>
+            )}
+            
+            <Divider sx={{ my: 2 }} />
 
-          <DetailSection title="Nutrient & Fertilizer Details" icon={<ScienceIcon color="action" />}>
-             {Object.entries(nutrientFertilizer).map(([key, value]) => (
-              <InfoItem key={key} label={key} value={value} />
-            ))}
-          </DetailSection>
-          
-          <DetailSection title="Water & Irrigation" icon={<WaterDropIcon color="action" />}>
-             {Object.entries(waterIrrigation).map(([key, value]) => (
-              <InfoItem key={key} label={key} value={value} />
-            ))}
-          </DetailSection>
+            {/* 2. TEXT DETAILS */}
+            <Typography variant="subtitle2" gutterBottom color="primary">🌱 Nutrient Management</Typography>
+            <Typography variant="body2" color="textSecondary" paragraph>
+              {actionableRecommendations["Nutrient Application"]}
+            </Typography>
+            
+            <Typography variant="subtitle2" gutterBottom color="primary">💧 Irrigation Strategy</Typography>
+            <Typography variant="body2" color="textSecondary" paragraph>
+              {actionableRecommendations["Irrigation Strategy"]} - Efficiency: {waterIrrigation["Irrigation Efficiency"]}
+            </Typography>
 
-          <DetailSection title="Crop Cycle & Post-Harvest" icon={<CalendarMonthIcon color="action" />}>
-            {Object.entries(cyclePostHarvest).map(([key, value]) => (
-              <InfoItem key={key} label={key} value={value} />
-            ))}
-          </DetailSection>
-        </Box>
+          </Box>
+        </Collapse>
+
       </CardContent>
-    </Card>
+    </StyledCard>
   );
-};
+}
 
 export default PredictionCard;

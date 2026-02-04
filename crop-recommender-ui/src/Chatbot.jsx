@@ -1,6 +1,6 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
-  Box, IconButton, TextField, CircularProgress, Typography, Paper,
+  Box, IconButton, TextField, CircularProgress, Typography,
   List, ListItem, ListItemText, InputAdornment, Button, Alert,
   Dialog, DialogContent, DialogTitle, Slide
 } from '@mui/material';
@@ -11,9 +11,8 @@ import CloseIcon from '@mui/icons-material/Close';
 import VolumeUpIcon from '@mui/icons-material/VolumeUp';
 import StopIcon from '@mui/icons-material/Stop';
 
-import pcmToWav from './WavEncoder.js';
-// This utility file is not provided, so I will comment it out.
-// import { personalizeGeminiRequest } from './utils/personalize-gemini'; 
+// 🔴 PASTE YOUR REAL API KEY HERE
+const API_KEY = "AIzaSyCRu8MmTqtX0OQi3eJaDXg6x0Pb_x-enBA"; 
 
 const Transition = React.forwardRef(function Transition(props, ref) {
   return <Slide direction="up" ref={ref} {...props} />;
@@ -27,83 +26,38 @@ const Chatbot = ({ isOpen, onClose }) => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [isListening, setIsListening] = useState(false);
-  const [playingIndex, setPlayingIndex] = useState(null);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  
   const chatEndRef = useRef(null);
   const recognitionRef = useRef(null);
-  const audioRef = useRef(new Audio());
 
-  // Dummy user state since personalize-gemini.js is not available
-  const [user, setUser] = useState({
+  const [user] = useState({
     username: 'Farmer',
     context: 'friendly and conversational',
   });
 
-  // Dummy function to replace the import
-  const personalizeGeminiRequest = (text, user) => {
-    return {
-      contents: [
-        {
-          parts: [
-            {
-              text: `As a friendly AI assistant named AgriMind, speaking to ${user.username}, please respond in a ${user.context} manner to the following query: "${text}"`,
-            },
-          ],
-        },
-      ],
-    };
-  };
-
-  useEffect(() => {
-    if (!SpeechRecognition) {
-      setError('Speech Recognition is not supported in this browser. Please use Chrome or a compatible browser.');
-      return;
-    }
-
-    const recognition = new SpeechRecognition();
-    recognition.continuous = false;
-    recognition.interimResults = false;
-    recognition.lang = 'auto';
-
-    recognition.onstart = () => setIsListening(true);
-    recognition.onresult = (event) => {
-      const transcript = event.results[0][0].transcript;
-      setInput(transcript);
-      handleSendMessage(transcript);
-    };
-    recognition.onerror = (event) => {
-      console.error('Speech recognition error', event);
-      setError('Could not process speech. Please try again.');
-      setIsListening(false);
-    };
-    recognition.onend = () => setIsListening(false);
-    recognitionRef.current = recognition;
-
-    return () => {
-      if (recognition) recognition.stop();
-      if (audioRef.current) audioRef.current.pause();
-    };
-  }, []);
-
-  useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
-
-  const handleToggleListening = () => {
-    if (isListening) {
-      recognitionRef.current.stop();
-    } else {
-      setError('');
-      try {
-        recognitionRef.current.start();
-      } catch (e) {
-        console.error("Failed to start speech recognition:", e);
-        setError("Microphone access denied. Please allow access in your browser settings.");
+  // --- 1. ROBUST TEXT-TO-SPEECH ---
+  const handleTextToSpeech = (text) => {
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel(); 
+      if (isSpeaking) {
+        setIsSpeaking(false);
+        return;
       }
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = 'en-US';
+      utterance.onstart = () => setIsSpeaking(true);
+      utterance.onend = () => setIsSpeaking(false);
+      window.speechSynthesis.speak(utterance);
     }
   };
 
-  const handleSendMessage = async (text = input) => {
+  // --- 2. SEND MESSAGE ---
+  const handleSendMessage = useCallback(async (text = input) => {
     if (!text.trim()) return;
+
+    window.speechSynthesis.cancel();
+    setIsSpeaking(false);
 
     const userMessage = { role: 'user', content: text };
     setMessages(prev => [...prev, userMessage]);
@@ -112,171 +66,127 @@ const Chatbot = ({ isOpen, onClose }) => {
     setError('');
 
     try {
-      const apiKey = "AIzaSyAWswN_gkL-XveVSpJUo15PTI3uMFwqYio";
-      const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`;
-      const payload = personalizeGeminiRequest(text, user);
+      if (!API_KEY || API_KEY.includes("YOUR_REAL_API_KEY") || API_KEY.length < 10) {
+        throw new Error("Invalid API Key. Please edit Chatbot.jsx line 15.");
+      }
 
-      const response = await fetch(apiUrl, {
+      // Try gemini-pro (Stable)
+      let currentModel = "gemini-pro";
+      let apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${currentModel}:generateContent?key=${API_KEY}`;
+      
+      const payload = {
+        contents: [{ parts: [{ text: `You are AgriMind. Context: ${user.context}. Query: "${text}"` }] }]
+      };
+
+      let response = await fetch(apiUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
 
-      if (!response.ok) throw new Error(`API error: ${response.statusText}`);
+      // Fallback if 404
+      if (response.status === 404) {
+        console.warn("gemini-pro not found, switching to gemini-1.5-flash...");
+        currentModel = "gemini-1.5-flash";
+        apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${currentModel}:generateContent?key=${API_KEY}`;
+        
+        response = await fetch(apiUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+      }
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        throw new Error(`Model (${currentModel}) Error ${response.status}: ${errorText}`);
+      }
 
       const result = await response.json();
       const botResponse = result?.candidates?.[0]?.content?.parts?.[0]?.text;
 
       if (botResponse) {
-        const botMessage = { role: 'bot', content: botResponse };
-        setMessages(prev => [...prev, botMessage]);
+        setMessages(prev => [...prev, { role: 'bot', content: botResponse }]);
       } else {
-        throw new Error('No response from bot.');
+        throw new Error('Bot response was empty.');
       }
     } catch (err) {
-      console.error('Gemini API Error:', err);
-      setError('Sorry, I am unable to respond right now. Please try again later.');
+      console.error('Gemini Error:', err);
+      setMessages(prev => [...prev, { role: 'bot', content: `⚠️ Error: ${err.message}` }]);
     } finally {
       setLoading(false);
     }
+  }, [input, user]); 
+
+  // --- 3. SPEECH SETUP ---
+  useEffect(() => {
+    if (SpeechRecognition) {
+      const recognition = new SpeechRecognition();
+      recognition.continuous = false;
+      recognition.lang = 'en-US';
+      recognition.onstart = () => setIsListening(true);
+      recognition.onresult = (e) => {
+        const transcript = e.results[0][0].transcript;
+        setInput(transcript);
+        handleSendMessage(transcript);
+      };
+      recognition.onend = () => setIsListening(false);
+      recognitionRef.current = recognition;
+    }
+  }, [handleSendMessage]);
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages]);
+
+  const handleToggleListening = () => {
+    if (isListening) recognitionRef.current?.stop();
+    else {
+      setError('');
+      try { recognitionRef.current?.start(); } catch (e) { setError("Mic blocked"); }
+    }
   };
 
-  const handleTextToSpeech = async (text, index) => {
-    if (playingIndex === index) {
-      audioRef.current.pause();
-      audioRef.current.currentTime = 0;
-      setPlayingIndex(null);
-      return;
-    }
-
-    if (!audioRef.current.paused) {
-      audioRef.current.pause();
-    }
-    
-    setPlayingIndex(index);
-    console.log(`Requesting TTS for index ${index}: "${text.substring(0, 30)}..."`);
-
-    try {
-      const apiKey = "AIzaSyAWswN_gkL-XveVSpJUo15PTI3uMFwqYio";
-      // --- FIX: Corrected API URL to use the TTS model name ---
-      const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${apiKey}`;
-      
-      const payload = {
-        contents: [{ parts: [{ text: `Say this: ${text}` }] }],
-        generationConfig: {
-          responseModalities: ["AUDIO"],
-          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Achird" } } }
-        },
-        model: "gemini-2.5-flash-preview-tts"
-      };
-
-      const response = await fetch(apiUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-
-      console.log('TTS API Response Status:', response.status);
-
-      if (!response.ok) {
-        const errorBody = await response.text();
-        throw new Error(`TTS API error: ${response.statusText} - ${errorBody}`);
-      }
-
-      const result = await response.json();
-      console.log('TTS API Response Body:', result);
-
-      const audioPart = result?.candidates?.[0]?.content?.parts?.[0];
-      const audioData = audioPart?.inlineData?.data;
-      const mimeType = audioPart?.inlineData?.mimeType;
-
-      if (audioData && mimeType && mimeType.startsWith("audio/")) {
-        console.log(`Received audio data. Mime type: ${mimeType}`);
-        const match = mimeType.match(/rate=(\d+)/);
-        const sampleRate = match ? parseInt(match[1], 10) : 24000;
-        console.log(`Using sample rate: ${sampleRate}`);
-        
-        const pcmData = Uint8Array.from(atob(audioData), c => c.charCodeAt(0));
-        const pcm16 = new Int16Array(pcmData.buffer);
-        
-        const wavBlob = pcmToWav(pcm16, sampleRate);
-        const audioUrl = URL.createObjectURL(wavBlob);
-        
-        audioRef.current.src = audioUrl;
-        audioRef.current.play();
-
-        audioRef.current.onended = () => {
-          URL.revokeObjectURL(audioUrl);
-          setPlayingIndex(null);
-        };
-      } else {
-        throw new Error('Invalid or missing audio data from TTS API.');
-      }
-    } catch (err) {
-      console.error('TTS API Error:', err);
-      setError('Could not play audio. Check console for details.');
-      setPlayingIndex(null);
-    }
+  const handleClose = () => {
+    window.speechSynthesis.cancel();
+    setIsSpeaking(false);
+    onClose();
   };
 
   return (
     <Dialog
       open={isOpen}
-      onClose={onClose}
+      onClose={handleClose}
       fullWidth
       maxWidth="sm"
       TransitionComponent={Transition}
-      keepMounted
+      keepMounted={false}
       sx={{ '& .MuiDialog-paper': { height: '80vh', display: 'flex', flexDirection: 'column' } }}
     >
-      <DialogTitle sx={{ m: 0, p: 2, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <DialogTitle sx={{ m: 0, p: 2, display: 'flex', justifyContent: 'space-between', alignItems: 'center', bgcolor: '#2e7d32', color: 'white' }}>
+        {/* ✅ FIXED: Added component="div" to prevent <h6> inside <h2> error */}
         <Typography variant="h6" component="div" sx={{ fontWeight: 'bold' }}>
           Ask AgriMind
         </Typography>
-        <IconButton aria-label="close" onClick={onClose}><CloseIcon /></IconButton>
+        <IconButton onClick={handleClose} sx={{ color: 'white' }}><CloseIcon /></IconButton>
       </DialogTitle>
-      <DialogContent dividers sx={{ p: 2, display: 'flex', flexDirection: 'column', flexGrow: 1 }}>
+      
+      <DialogContent dividers sx={{ p: 2, display: 'flex', flexDirection: 'column', flexGrow: 1, bgcolor: '#f4f6f8' }}>
         <List sx={{ flexGrow: 1, overflowY: 'auto', p: 0 }}>
           {messages.length === 0 && (
-            <Box sx={{ p: 2, textAlign: 'center', color: 'text.secondary' }}>
-              <Typography variant="body1">
-                Hello! I am your AI assistant for AgriMind. How can I help you today?
-              </Typography>
+            <Box sx={{ p: 4, textAlign: 'center', color: 'text.secondary', mt: 4 }}>
+              <Typography>Hello! Ask me anything about your crops!</Typography>
             </Box>
           )}
           {messages.map((msg, index) => (
-            <ListItem
-              key={index}
-              sx={{
-                justifyContent: msg.role === 'user' ? 'flex-end' : 'flex-start',
-                mb: 1,
-              }}
-            >
-              <Box sx={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 1,
-                  flexDirection: msg.role === 'user' ? 'row-reverse' : 'row',
-              }}>
-                <Box
-                  sx={{
-                    bgcolor: msg.role === 'user' ? '#e0f7fa' : '#f0f0f0',
-                    color: 'text.primary',
-                    borderRadius: '16px',
-                    p: 2,
-                    maxWidth: '85%',
-                    wordBreak: 'break-word',
-                  }}
-                >
+            <ListItem key={index} sx={{ justifyContent: msg.role === 'user' ? 'flex-end' : 'flex-start', mb: 1 }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexDirection: msg.role === 'user' ? 'row-reverse' : 'row', maxWidth: '85%' }}>
+                <Box sx={{ bgcolor: msg.role === 'user' ? '#2e7d32' : '#ffffff', color: msg.role === 'user' ? 'white' : 'text.primary', borderRadius: '16px', p: 2, boxShadow: 1 }}>
                   <ListItemText primary={msg.content} />
                 </Box>
-                {msg.role === 'bot' && (
-                  <IconButton 
-                    size="small"
-                    onClick={() => handleTextToSpeech(msg.content, index)}
-                    disabled={loading}
-                  >
-                    {playingIndex === index ? <StopIcon color="primary" /> : <VolumeUpIcon />}
+                {msg.role === 'bot' && !msg.content.startsWith('⚠️') && (
+                  <IconButton size="small" onClick={() => handleTextToSpeech(msg.content)}>
+                    {isSpeaking ? <StopIcon color="error" /> : <VolumeUpIcon color="action" />}
                   </IconButton>
                 )}
               </Box>
@@ -284,35 +194,26 @@ const Chatbot = ({ isOpen, onClose }) => {
           ))}
           <div ref={chatEndRef} />
         </List>
-        {loading && <Box sx={{ display: 'flex', justifyContent: 'center', my: 2 }}><CircularProgress size={24} /></Box>}
-        {error && <Alert severity="error" sx={{ my: 2 }}>{error}</Alert>}
       </DialogContent>
-      <Box sx={{ p: 2, display: 'flex', alignItems: 'center', borderTop: '1px solid #e0e0e0' }}>
+
+      <Box sx={{ p: 2, display: 'flex', alignItems: 'center', borderTop: '1px solid #e0e0e0', bgcolor: 'white' }}>
         <TextField
-          fullWidth
-          variant="outlined"
-          placeholder="Type or speak your message..."
-          value={input}
+          fullWidth placeholder="Type or speak..." value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyPress={(e) => e.key === 'Enter' && handleSendMessage()}
           InputProps={{
             endAdornment: (
               <InputAdornment position="end">
-                <IconButton onClick={handleToggleListening} color={isListening ? 'error' : 'primary'} disabled={loading}>
+                <IconButton onClick={handleToggleListening} color={isListening ? 'error' : 'primary'}>
                   {isListening ? <MicOffIcon /> : <MicIcon />}
                 </IconButton>
               </InputAdornment>
             ),
-            sx: { borderRadius: '24px' },
+            sx: { borderRadius: '24px' }
           }}
           sx={{ mr: 1 }}
         />
-        <Button
-          variant="contained"
-          onClick={() => handleSendMessage()}
-          disabled={loading || !input.trim()}
-          sx={{ borderRadius: '24px', minWidth: 'auto', p: 2 }}
-        >
+        <Button variant="contained" onClick={() => handleSendMessage()} disabled={loading || !input.trim()} sx={{ borderRadius: '50%', minWidth: '50px', height: '50px', p: 0, bgcolor: '#2e7d32' }}>
           <SendIcon />
         </Button>
       </Box>
@@ -321,5 +222,3 @@ const Chatbot = ({ isOpen, onClose }) => {
 };
 
 export default Chatbot;
-
-
